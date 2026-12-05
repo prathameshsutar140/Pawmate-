@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   ChatMessage,
   CompanionRequestPayload,
+  CustomPetProfile,
   DailySummaryRequestPayload,
   MonitorDisplay,
   PawMateBridgeAPI,
@@ -9,6 +10,7 @@ import type {
   PersistedTimerState,
   PetAnimationState,
   PetCoordinates,
+  PetPhotoAnalyzePayload,
   ProductivitySession,
 } from '../types/pawmate';
 
@@ -38,6 +40,15 @@ const api: PawMateBridgeAPI = {
 
   clearSessions: (): Promise<void> =>
     ipcRenderer.invoke('pawmate:clear-sessions'),
+
+  getCustomPets: (): Promise<CustomPetProfile[]> =>
+    ipcRenderer.invoke('pawmate:get-custom-pets'),
+
+  saveCustomPet: (pet: CustomPetProfile): Promise<CustomPetProfile[]> =>
+    ipcRenderer.invoke('pawmate:save-custom-pet', pet),
+
+  deleteCustomPet: (id: string): Promise<CustomPetProfile[]> =>
+    ipcRenderer.invoke('pawmate:delete-custom-pet', id),
 
   getChatHistory: (): Promise<ChatMessage[]> =>
     ipcRenderer.invoke('pawmate:get-chat-history'),
@@ -72,8 +83,14 @@ const api: PawMateBridgeAPI = {
   generateDailySummary: (payload: DailySummaryRequestPayload) =>
     ipcRenderer.invoke('pawmate:generate-daily-summary', payload),
 
+  analyzePetPhoto: (payload: PetPhotoAnalyzePayload) =>
+    ipcRenderer.invoke('pawmate:analyze-pet-photo', payload),
+
   minimizeToTray: (): Promise<void> =>
     ipcRenderer.invoke('pawmate:minimize-to-tray'),
+
+  openDashboard: (): Promise<void> =>
+    ipcRenderer.invoke('pawmate:open-dashboard'),
 
   onTimerCommand: (callback: (command: 'toggle' | 'skip' | 'reset') => void) => {
     const listener = (
@@ -84,6 +101,17 @@ const api: PawMateBridgeAPI = {
     };
     ipcRenderer.on('pawmate:timer-command', listener);
     return () => ipcRenderer.removeListener('pawmate:timer-command', listener);
+  },
+
+  onSettingsUpdated: (callback: (settings: PawMateSettings) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      nextSettings: PawMateSettings
+    ) => {
+      callback(nextSettings);
+    };
+    ipcRenderer.on('pawmate:settings-updated', listener);
+    return () => ipcRenderer.removeListener('pawmate:settings-updated', listener);
   },
 
   onPetStateSync: (

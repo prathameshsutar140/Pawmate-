@@ -1,12 +1,14 @@
 import type {
   ChatMessage,
   CompanionRequestPayload,
+  CustomPetProfile,
   DailySummaryRequestPayload,
   MonitorDisplay,
   PawMateBridgeAPI,
   PawMateSettings,
   PersistedTimerState,
   PetCoordinates,
+  PetPhotoAnalyzePayload,
   ProductivitySession,
 } from '../types/pawmate';
 import { generateOfflineDailySummary, generateOfflineReply } from './offlineCompanion';
@@ -22,6 +24,7 @@ const KEYS = {
   timer: 'pawmate.timer.v1',
   sessions: 'pawmate.sessions.v1',
   chat: 'pawmate.chat.v1',
+  customPets: 'pawmate.customPets.v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -74,7 +77,13 @@ const browserBridge: PawMateBridgeAPI = {
 
   async getSettings(): Promise<PawMateSettings> {
     const stored = readStorage<Partial<PawMateSettings>>(KEYS.settings, {});
-    return { ...DEFAULT_SETTINGS, ...stored };
+    const merged = { ...DEFAULT_SETTINGS, ...stored };
+    if (merged.activePetId === 'builtin_puppy_sunny') {
+      merged.activePetId = 'builtin_puppy';
+    } else if (merged.activePetId === 'builtin_cat_snowball') {
+      merged.activePetId = 'builtin_cat';
+    }
+    return merged;
   },
 
   async saveSettings(patch: Partial<PawMateSettings>): Promise<PawMateSettings> {
@@ -113,6 +122,25 @@ const browserBridge: PawMateBridgeAPI = {
     writeStorage(KEYS.timer, createInitialTimerState(settings, Date.now()));
   },
 
+  async getCustomPets(): Promise<CustomPetProfile[]> {
+    return readStorage<CustomPetProfile[]>(KEYS.customPets, []);
+  },
+
+  async saveCustomPet(pet: CustomPetProfile): Promise<CustomPetProfile[]> {
+    const existing = readStorage<CustomPetProfile[]>(KEYS.customPets, []);
+    const filtered = existing.filter((p) => p.id !== pet.id);
+    const updatedUserPets = [pet, ...filtered].slice(0, 24);
+    writeStorage(KEYS.customPets, updatedUserPets);
+    return this.getCustomPets();
+  },
+
+  async deleteCustomPet(id: string): Promise<CustomPetProfile[]> {
+    const existing = readStorage<CustomPetProfile[]>(KEYS.customPets, []);
+    const updated = existing.filter((p) => p.id !== id);
+    writeStorage(KEYS.customPets, updated);
+    return this.getCustomPets();
+  },
+
   async getChatHistory(): Promise<ChatMessage[]> {
     return readStorage<ChatMessage[]>(KEYS.chat, []);
   },
@@ -134,10 +162,13 @@ const browserBridge: PawMateBridgeAPI = {
 
   async snapPetToTaskbar(monitorId?: string): Promise<PetCoordinates> {
     const displays = getBrowserDisplays();
-    const display =
-      displays.find((d) => d.id === monitorId) ?? displays[0];
+    const display = displays.find((d) => d.id === monitorId) ?? displays[0];
     const coords = computeTaskbarSnapPosition(display, 136, 136, 28);
-    await this.saveSettings({ petPosition: coords, taskbarSnap: true });
+    await this.saveSettings({
+      petPosition: coords,
+      taskbarSnap: true,
+      positionMode: 'taskbar',
+    });
     return coords;
   },
 
@@ -233,8 +264,36 @@ const browserBridge: PawMateBridgeAPI = {
     return { summary: data.summary, source: data.source ?? 'gemini' };
   },
 
+  async analyzePetPhoto(payload: PetPhotoAnalyzePayload) {
+    const response = await fetch('/api/ai/pet-analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      return {
+        species: 'custom' as const,
+        personality: 'friendly' as const,
+        earType: 'pointed' as const,
+        rigColors: {
+          coatPrimary: '#D6A87C',
+          coatSecondary: '#8B6240',
+          belly: '#FFF9F2',
+          earInner: '#F5C4C4',
+          nose: '#1E293B',
+          cheek: '#FCA5A5',
+        },
+        tagline: 'Custom animated companion',
+        source: 'offline' as const,
+        error: data.error || `Analysis failed (${response.status}).`,
+      };
+    }
+    return data;
+  },
+
   async minimizeToTray(): Promise<void> {
-    // Web preview handles minimize visually via parent workspace state
+    // Handled by Electron main process or workspace state
   },
 };
 

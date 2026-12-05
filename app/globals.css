@@ -19,7 +19,7 @@
   }
 }
 
-/* PawMate Sprite & CSS Character Animations */
+/* PawMate Articulated Sprite & CSS Character Animations */
 @keyframes pawmate-breathe {
   0%, 100% {
     transform: translateY(0px) scaleY(1);
@@ -31,25 +31,67 @@
 
 @keyframes pawmate-walk {
   0%, 100% {
-    transform: translateY(0px) rotate(-1.5deg);
+    transform: translateY(0px) rotate(-2deg);
   }
   25% {
     transform: translateY(-5px) rotate(0deg);
   }
   50% {
-    transform: translateY(0px) rotate(1.5deg);
+    transform: translateY(0px) rotate(2deg);
   }
   75% {
     transform: translateY(-4px) rotate(0deg);
   }
 }
 
-@keyframes pawmate-sleep {
+@keyframes pawmate-run {
   0%, 100% {
-    transform: translateY(3px) scale(1, 0.94);
+    transform: translateY(0px) rotate(4deg) scale(1.02, 0.98);
   }
   50% {
-    transform: translateY(4px) scale(1.03, 0.91);
+    transform: translateY(-8px) rotate(7deg) scale(0.98, 1.03);
+  }
+}
+
+@keyframes pawmate-jump {
+  0%, 100% {
+    transform: translateY(2px) scale(1.06, 0.92);
+  }
+  40% {
+    transform: translateY(-18px) scale(0.95, 1.06);
+  }
+  70% {
+    transform: translateY(-6px) scale(0.99, 1.01);
+  }
+}
+
+@keyframes pawmate-sleep {
+  0%, 100% {
+    transform: translateY(4px) scale(1.02, 0.92);
+  }
+  50% {
+    transform: translateY(5px) scale(1.05, 0.89);
+  }
+}
+
+@keyframes pawmate-sit {
+  0%, 100% {
+    transform: translateY(2px) scale(1.01, 0.97);
+  }
+  50% {
+    transform: translateY(1px) scale(1, 0.99);
+  }
+}
+
+@keyframes pawmate-look {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  25% {
+    transform: rotate(-8deg) translateY(-1px);
+  }
+  75% {
+    transform: rotate(8deg) translateY(-1px);
   }
 }
 
@@ -73,13 +115,58 @@
     transform: translateY(0px) scale(1);
   }
   20% {
-    transform: translateY(-13px) scale(1.08, 1.08);
+    transform: translateY(-14px) scale(1.08, 1.08);
   }
   50% {
     transform: translateY(-4px) scale(0.98, 1.02);
   }
   100% {
     transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes pawmate-play {
+  0%, 100% {
+    transform: translateY(0px) rotate(-4deg);
+  }
+  35% {
+    transform: translateY(-10px) rotate(6deg);
+  }
+  65% {
+    transform: translateY(-2px) rotate(-6deg);
+  }
+}
+
+@keyframes pawmate-dance {
+  0%, 100% {
+    transform: translateY(0px) rotate(-9deg) scale(1);
+  }
+  25% {
+    transform: translateY(-8px) rotate(0deg) scale(1.04, 0.96);
+  }
+  50% {
+    transform: translateY(0px) rotate(9deg) scale(1);
+  }
+  75% {
+    transform: translateY(-8px) rotate(0deg) scale(1.04, 0.96);
+  }
+}
+
+@keyframes pawmate-watch {
+  0%, 100% {
+    transform: translateY(-1px) scale(1.01);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.02);
+  }
+}
+
+@keyframes pawmate-beg {
+  0%, 100% {
+    transform: translateY(0px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(3deg);
   }
 }
 
@@ -97,10 +184,10 @@
 
 @keyframes pawmate-tail-wag {
   0%, 100% {
-    transform: rotate(-8deg);
+    transform: rotate(-10deg);
   }
   50% {
-    transform: rotate(12deg);
+    transform: rotate(14deg);
   }
 }
 
@@ -123,38 +210,29 @@
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-2.5px);
+    transform: translateY(-3px);
   }
 }
 
-.animate-pawmate-idle {
-  animation: pawmate-breathe 2.8s ease-in-out infinite;
-}
-
-.animate-pawmate-walking {
-  animation: pawmate-walk 0.68s ease-in-out infinite;
-}
-
-.animate-pawmate-sleeping {
-  animation: pawmate-sleep 3.6s ease-in-out infinite;
-}
-
-.animate-pawmate-happy {
-  animation: pawmate-happy 0.75s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-.animate-pawmate-surprised {
-  animation: pawmate-surprised 0.55s cubic-bezier(0.16, 1, 0.3, 1) 1;
-}
-
-.animate-pawmate-working {
-  animation: pawmate-work-nod 1.4s ease-in-out infinite;
-}
+.animate-pawmate-idle { animation: pawmate-breathe 2.8s ease-in-out infinite; }
+.animate-pawmate-walking { animation: pawmate-walk 0.65s ease-in-out infinite; }
+.animate-pawmate-running { animation: pawmate-run 0.42s ease-in-out infinite; }
+.animate-pawmate-jumping { animation: pawmate-jump 0.85s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.animate-pawmate-sleeping { animation: pawmate-sleep 3.6s ease-in-out infinite; }
+.animate-pawmate-sitting { animation: pawmate-sit 3.0s ease-in-out infinite; }
+.animate-pawmate-looking { animation: pawmate-look 2.2s ease-in-out infinite; }
+.animate-pawmate-happy { animation: pawmate-happy 0.75s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.animate-pawmate-surprised { animation: pawmate-surprised 0.55s cubic-bezier(0.16, 1, 0.3, 1) 1; }
+.animate-pawmate-playing { animation: pawmate-play 0.78s ease-in-out infinite; }
+.animate-pawmate-dancing { animation: pawmate-dance 0.9s ease-in-out infinite; }
+.animate-pawmate-watching { animation: pawmate-watch 1.8s ease-in-out infinite; }
+.animate-pawmate-begging { animation: pawmate-beg 0.95s ease-in-out infinite; }
+.animate-pawmate-working { animation: pawmate-work-nod 1.4s ease-in-out infinite; }
 
 .animate-pawmate-tail {
   transform-box: fill-box;
   transform-origin: bottom center;
-  animation: pawmate-tail-wag 1.1s ease-in-out infinite;
+  animation: pawmate-tail-wag 1.05s ease-in-out infinite;
 }
 
 .animate-pawmate-z {
@@ -162,19 +240,11 @@
 }
 
 .animate-pawmate-paw {
-  animation: pawmate-paw-tap 0.45s ease-in-out infinite;
+  animation: pawmate-paw-tap 0.42s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-pawmate-idle,
-  .animate-pawmate-walking,
-  .animate-pawmate-sleeping,
-  .animate-pawmate-happy,
-  .animate-pawmate-surprised,
-  .animate-pawmate-working,
-  .animate-pawmate-tail,
-  .animate-pawmate-z,
-  .animate-pawmate-paw {
+  [class*="animate-pawmate-"] {
     animation: none !important;
   }
 }

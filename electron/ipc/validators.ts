@@ -1,39 +1,98 @@
 import type {
   AIPersonality,
   BreakActivityId,
+  CharacterStyle,
   ChatMessage,
   CompanionRequestPayload,
+  CursorSensitivity,
+  CustomPetProfile,
+  CustomPetRigColors,
   DailySummaryRequestPayload,
   PawMateSettings,
   PersistedTimerState,
   PetAccessory,
   PetCoordinates,
   PetPalette,
+  PetPersonality,
+  PetPhotoAnalyzePayload,
+  PetPositionMode,
   PetSpecies,
   ProductivitySession,
   ThemeMode,
 } from '../../types/pawmate';
 
-const SPECIES: Set<PetSpecies> = new Set(['shiba', 'cat', 'panda', 'bunny']);
+const SPECIES: Set<PetSpecies> = new Set([
+  'cat',
+  'dog',
+  'puppy',
+  'rabbit',
+  'panda',
+  'penguin',
+  'fox',
+  'hamster',
+  'bear',
+  'duck',
+  'owl',
+  'dinosaur',
+  'dragon',
+  'turtle',
+  'squirrel',
+  'shiba',
+  'bunny',
+  'custom',
+]);
+
+const STYLES: Set<CharacterStyle> = new Set([
+  'cute_cartoon',
+  'kawaii',
+  'pixel_art',
+  'anime',
+  'soft_3d',
+  'fantasy',
+]);
+
+const PET_PERSONALITIES: Set<PetPersonality> = new Set([
+  'calm',
+  'playful',
+  'energetic',
+  'shy',
+  'friendly',
+]);
+
+const POSITION_MODES: Set<PetPositionMode> = new Set([
+  'taskbar',
+  'desktop',
+  'floating',
+  'fixed',
+]);
+
+const SENSITIVITIES: Set<CursorSensitivity> = new Set(['low', 'medium', 'high']);
+
 const ACCESSORIES: Set<PetAccessory> = new Set([
   'none',
   'glasses',
   'scarf',
   'headphones',
   'sprout',
+  'collar',
+  'crown',
 ]);
+
 const PALETTES: Set<PetPalette> = new Set([
   'classic',
   'midnight',
   'sakura',
   'sage',
+  'golden',
 ]);
+
 const PERSONALITIES: Set<AIPersonality> = new Set([
   'gentle',
   'coach',
   'playful',
   'minimal',
 ]);
+
 const THEMES: Set<ThemeMode> = new Set(['light', 'dark']);
 const BREAK_IDS: Set<BreakActivityId> = new Set([
   'stretch',
@@ -43,6 +102,14 @@ const BREAK_IDS: Set<BreakActivityId> = new Set([
   'relax',
 ]);
 
+const EAR_TYPES: Set<CustomPetProfile['earType']> = new Set([
+  'pointed',
+  'floppy',
+  'round',
+  'tufted',
+  'horns',
+]);
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -50,6 +117,32 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 function clampNumber(val: unknown, min: number, max: number): number | null {
   if (typeof val !== 'number' || !Number.isFinite(val)) return null;
   return Math.min(max, Math.max(min, val));
+}
+
+function validateSafeImageString(val: unknown, maxLen: number): string | undefined {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val !== 'string') {
+    throw new Error('Image payload must be a string.');
+  }
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > maxLen) {
+    throw new Error('Image payload exceeds maximum size.');
+  }
+  const isAllowedDataUrl = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(
+    trimmed
+  );
+  if (!isAllowedDataUrl) {
+    throw new Error('Unsupported image source format.');
+  }
+  return trimmed;
+}
+
+function validateHexColor(val: unknown, fallback: string): string {
+  if (typeof val === 'string' && /^#[0-9A-Fa-f]{6}$/.test(val.trim())) {
+    return val.trim();
+  }
+  return fallback;
 }
 
 export function validateCoordinates(raw: unknown): PetCoordinates {
@@ -86,16 +179,30 @@ export function validateSettingsPatch(raw: unknown): Partial<PawMateSettings> {
     if (val === null) throw new Error('Invalid petScale.');
     patch.petScale = Number(val.toFixed(2));
   }
+  if ('petSpeed' in raw) {
+    const val = clampNumber(raw.petSpeed, 0.5, 2.0);
+    if (val === null) throw new Error('Invalid petSpeed.');
+    patch.petSpeed = Number(val.toFixed(2));
+  }
+  if ('soundVolume' in raw) {
+    const val = clampNumber(raw.soundVolume, 0, 1);
+    if (val === null) throw new Error('Invalid soundVolume.');
+    patch.soundVolume = Number(val.toFixed(2));
+  }
 
   const booleanFields = [
     'autoStartSessions',
     'followCursor',
+    'cursorTracking',
+    'autonomousMode',
     'alwaysOnTop',
     'clickThrough',
     'launchAtStartup',
     'minimizeToTray',
     'notificationsEnabled',
+    'soundEnabled',
     'aiEnabled',
+    'aiImageConsent',
     'petVisible',
     'taskbarSnap',
   ] as const;
@@ -114,6 +221,30 @@ export function validateSettingsPatch(raw: unknown): Partial<PawMateSettings> {
       throw new Error('Invalid petSpecies.');
     }
     patch.petSpecies = raw.petSpecies as PetSpecies;
+  }
+  if ('petStyle' in raw) {
+    if (!STYLES.has(raw.petStyle as CharacterStyle)) {
+      throw new Error('Invalid petStyle.');
+    }
+    patch.petStyle = raw.petStyle as CharacterStyle;
+  }
+  if ('petPersonality' in raw) {
+    if (!PET_PERSONALITIES.has(raw.petPersonality as PetPersonality)) {
+      throw new Error('Invalid petPersonality.');
+    }
+    patch.petPersonality = raw.petPersonality as PetPersonality;
+  }
+  if ('positionMode' in raw) {
+    if (!POSITION_MODES.has(raw.positionMode as PetPositionMode)) {
+      throw new Error('Invalid positionMode.');
+    }
+    patch.positionMode = raw.positionMode as PetPositionMode;
+  }
+  if ('cursorSensitivity' in raw) {
+    if (!SENSITIVITIES.has(raw.cursorSensitivity as CursorSensitivity)) {
+      throw new Error('Invalid cursorSensitivity.');
+    }
+    patch.cursorSensitivity = raw.cursorSensitivity as CursorSensitivity;
   }
   if ('petAccessory' in raw) {
     if (!ACCESSORIES.has(raw.petAccessory as PetAccessory)) {
@@ -141,7 +272,11 @@ export function validateSettingsPatch(raw: unknown): Partial<PawMateSettings> {
   }
   if ('petName' in raw) {
     if (typeof raw.petName !== 'string') throw new Error('Invalid petName.');
-    patch.petName = raw.petName.trim().slice(0, 24) || 'Mochi';
+    patch.petName = raw.petName.trim().slice(0, 24) || 'Sunny';
+  }
+  if ('activePetId' in raw) {
+    if (typeof raw.activePetId !== 'string') throw new Error('Invalid activePetId.');
+    patch.activePetId = raw.activePetId.trim().slice(0, 64);
   }
   if ('selectedMonitorId' in raw) {
     if (typeof raw.selectedMonitorId !== 'string') {
@@ -155,6 +290,94 @@ export function validateSettingsPatch(raw: unknown): Partial<PawMateSettings> {
   }
 
   return patch;
+}
+
+export function validateCustomPetProfile(raw: unknown): CustomPetProfile {
+  if (!isPlainObject(raw)) {
+    throw new Error('Custom pet profile must be an object.');
+  }
+  if (typeof raw.id !== 'string' || !raw.id.trim()) {
+    throw new Error('Custom pet ID is required.');
+  }
+  if (typeof raw.name !== 'string' || !raw.name.trim()) {
+    throw new Error('Custom pet name is required.');
+  }
+  if (!SPECIES.has(raw.species as PetSpecies)) {
+    throw new Error('Invalid custom pet species.');
+  }
+  if (!STYLES.has(raw.style as CharacterStyle)) {
+    throw new Error('Invalid custom pet style.');
+  }
+  if (!PET_PERSONALITIES.has(raw.personality as PetPersonality)) {
+    throw new Error('Invalid custom pet personality.');
+  }
+  if (!PALETTES.has(raw.palette as PetPalette)) {
+    throw new Error('Invalid custom pet palette.');
+  }
+  if (!ACCESSORIES.has(raw.accessory as PetAccessory)) {
+    throw new Error('Invalid custom pet accessory.');
+  }
+  if (!EAR_TYPES.has(raw.earType as CustomPetProfile['earType'])) {
+    throw new Error('Invalid custom pet earType.');
+  }
+
+  const rigRaw = isPlainObject(raw.rigColors) ? raw.rigColors : {};
+  const rigColors: CustomPetRigColors = {
+    coatPrimary: validateHexColor(rigRaw.coatPrimary, '#D6A87C'),
+    coatSecondary: validateHexColor(rigRaw.coatSecondary, '#8B6240'),
+    belly: validateHexColor(rigRaw.belly, '#FFF9F2'),
+    earInner: validateHexColor(rigRaw.earInner, '#F5C4C4'),
+    nose: validateHexColor(rigRaw.nose, '#1E293B'),
+    cheek: validateHexColor(rigRaw.cheek, '#FCA5A5'),
+  };
+
+  // Max 10MB encoded string for transparent cutouts and sprite sheets
+  const MAX_DATA_URL_LEN = 10 * 1024 * 1024;
+
+  return {
+    id: raw.id.trim().slice(0, 64),
+    name: raw.name.trim().slice(0, 28),
+    species: raw.species as PetSpecies,
+    style: raw.style as CharacterStyle,
+    personality: raw.personality as PetPersonality,
+    palette: raw.palette as PetPalette,
+    accessory: raw.accessory as PetAccessory,
+    cutoutDataUrl: validateSafeImageString(raw.cutoutDataUrl, MAX_DATA_URL_LEN),
+    sourcePreviewUrl: validateSafeImageString(raw.sourcePreviewUrl, MAX_DATA_URL_LEN),
+    spriteSheetDataUrl: validateSafeImageString(
+      raw.spriteSheetDataUrl,
+      MAX_DATA_URL_LEN
+    ),
+    rigColors,
+    earType: raw.earType as CustomPetProfile['earType'],
+    createdAt:
+      typeof raw.createdAt === 'string'
+        ? raw.createdAt.slice(0, 64)
+        : new Date().toISOString(),
+    isBuiltin: Boolean(raw.isBuiltin),
+    tagline:
+      typeof raw.tagline === 'string' ? raw.tagline.trim().slice(0, 120) : undefined,
+  };
+}
+
+export function validatePetPhotoAnalyzePayload(raw: unknown): PetPhotoAnalyzePayload {
+  if (!isPlainObject(raw) || typeof raw.imageDataUrl !== 'string') {
+    throw new Error('Invalid photo analysis payload.');
+  }
+  const validatedImage = validateSafeImageString(raw.imageDataUrl, 10 * 1024 * 1024);
+  if (!validatedImage || !validatedImage.startsWith('data:image/')) {
+    throw new Error('Photo analysis requires a PNG/JPEG/WEBP data URL.');
+  }
+  return {
+    imageDataUrl: validatedImage,
+    petName:
+      typeof raw.petName === 'string'
+        ? raw.petName.trim().slice(0, 28) || 'Companion'
+        : 'Companion',
+    style: STYLES.has(raw.style as CharacterStyle)
+      ? (raw.style as CharacterStyle)
+      : 'soft_3d',
+  };
 }
 
 export function validateTimerState(raw: unknown): PersistedTimerState {

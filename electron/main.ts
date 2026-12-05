@@ -1,9 +1,17 @@
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
+import { resolveAnimationFromFSM } from '../pet-engine/animationController';
+import { pickNextBehaviour } from '../pet-engine/behaviourScheduler';
+import {
+  pickAutonomousTarget,
+  stepMovementTowardTarget,
+} from '../pet-engine/movementController';
+import { createInitialFSM, isFSMStateExpired, stepFSM } from '../pet-engine/stateMachine';
 import {
   computeTaskbarSnapPosition,
   stepCursorFollow,
 } from '../services/petPositioning';
+import type { PetCoordinates } from '../types/pawmate';
 import { PawMateDatabase, resolveDatabasePath } from './database/sqlite';
 import { mapElectronDisplays, registerIpcHandlers } from './ipc/handlers';
 import { createPawMateTray, resolveTrayIconPath } from './services/tray';
@@ -15,7 +23,7 @@ let dashboardWindow: BrowserWindow | null = null;
 let petWindow: BrowserWindow | null = null;
 let db: PawMateDatabase | null = null;
 let isQuitting = false;
-let cursorInterval: ReturnType<typeof setInterval> | null = null;
+let motionInterval: ReturnType<typeof setInterval> | null = null;
 
 // Enforce single instance on Windows
 const gotLock = app.requestSingleInstanceLock();
@@ -135,15 +143,18 @@ app.whenReady().then(() => {
   dashboardWindow = createDashboardWindow();
   petWindow = createPetWindow();
 
+  const showDashboard = () => {
+    if (!dashboardWindow || dashboardWindow.isDestroyed()) {
+      dashboardWindow = createDashboardWindow();
+    }
+    if (dashboardWindow.isMinimized()) dashboardWindow.restore();
+    dashboardWindow.show();
+    dashboardWindow.focus();
+  };
+
   const resourcesRoot = app.isPackaged ? process.resourcesPath : process.cwd();
   const trayController = createPawMateTray(resolveTrayIconPath(resourcesRoot), {
-    onShowDashboard: () => {
-      if (!dashboardWindow || dashboardWindow.isDestroyed()) {
-        dashboardWindow = createDashboardWindow();
-      }
-      dashboardWindow.show();
-      dashboardWindow.focus();
-    },
+    onShowDashboard: showDashboard,
     onToggleTimer: () => {
       dashboardWindow?.webContents.send('pawmate:timer-command', 'toggle');
     },
@@ -159,7 +170,11 @@ app.whenReady().then(() => {
       const size = Math.round(140 * settings.petScale);
       const coords = computeTaskbarSnapPosition(display, size, size + 28, 28);
       petWindow.setPosition(coords.x, coords.y, false);
-      db.saveSettings({ petPosition: coords, taskbarSnap: true });
+      db.saveSettings({
+        petPosition: coords,
+        taskbarSnap: true,
+        positionMode: 'taskbar',
+      });
     },
     onTogglePetVisible: () => {
       if (!db || !petWindow || petWindow.isDestroyed()) return;
@@ -200,43 +215,127 @@ app.whenReady().then(() => {
     db,
     getDashboardWindow: () => dashboardWindow,
     getPetWindow: () => petWindow,
+    showDashboard,
     refreshTray,
   });
 
-  // Main-process cursor-following loop for transparent Windows pet window
-  cursorInterval = setInterval(() => {
+  // Main-process autonomous + cursor-following behaviour loop for transparent Windows pet window
+  let fsm = createInitialFSM(Date.now());
+  let autonomousTarget: PetCoordinates | null = null;
+  let lastCursorPos = screen.getCursorScreenPoint();
+  let lastCursorMovedAt = Date.now();
+
+  motionInterval = setInterval(() => {
     if (!db || !petWindow || petWindow.isDestroyed()) return;
     const settings = db.getSettings();
-    if (!settings.followCursor || !settings.petVisible) return;
+    if (!settings.petVisible) return;
 
+    const now = Date.now();
     const cursor = screen.getCursorScreenPoint();
+    if (Math.hypot(cursor.x - lastCursorPos.x, cursor.y - lastCursorPos.y) > 4) {
+      lastCursorPos = cursor;
+      lastCursorMovedAt = now;
+    }
+
     const [curX, curY] = petWindow.getPosition();
     const displays = mapElectronDisplays();
     const display =
       displays.find((d) => d.id === settings.selectedMonitorId) ?? displays[0];
     const size = Math.round(140 * settings.petScale);
+    const petHeight = size + 28;
 
-    const step = stepCursorFollow(
-      { x: curX, y: curY },
-      cursor,
-      size,
-      size + 28,
-      display,
-      8
-    );
-    if (step.moved) {
-      petWindow.setPosition(step.next.x, step.next.y, false);
-      petWindow.webContents.send('pawmate:pet-state-sync', {
-        animation: 'walking',
-        facing: step.facing,
-      });
-    } else {
-      petWindow.webContents.send('pawmate:pet-state-sync', {
-        animation: 'idle',
-        facing: step.facing,
-      });
+    if (settings.followCursor) {
+      const step = stepCursorFollow(
+        { x: curX, y: curY },
+        cursor,
+        size,
+        petHeight,
+        display,
+        Math.max(4, Math.round(8 * settings.petSpeed))
+      );
+      if (step.moved) {
+        petWindow.setPosition(step.next.x, step.next.y, false);
+        petWindow.webContents.send('pawmate:pet-state-sync', {
+          animation: 'walking',
+          facing: step.facing,
+        });
+      } else {
+        petWindow.webContents.send('pawmate:pet-state-sync', {
+          animation: settings.cursorTracking ? 'watching_cursor' : 'idle',
+          facing: step.facing,
+        });
+      }
+      return;
     }
-  }, 33);
+
+    if (!settings.autonomousMode || settings.positionMode === 'fixed') {
+      return;
+    }
+
+    const inactiveMs = now - lastCursorMovedAt;
+    const adjustedFsm = { ...fsm, lastUserInteractionAt: now - inactiveMs };
+
+    if (isFSMStateExpired(adjustedFsm, now)) {
+      if (inactiveMs >= 120_000 && adjustedFsm.state !== 'SLEEPING') {
+        fsm = stepFSM(adjustedFsm, { type: 'TICK', now });
+        autonomousTarget = null;
+      } else {
+        const nextBehaviour = pickNextBehaviour(settings.petPersonality, adjustedFsm);
+        fsm = stepFSM(adjustedFsm, {
+          type: 'SCHEDULE_STATE',
+          next: nextBehaviour.state,
+          durationMs: nextBehaviour.durationMs,
+          now,
+        });
+        if (
+          nextBehaviour.state === 'WALKING' ||
+          nextBehaviour.state === 'RUNNING' ||
+          nextBehaviour.state === 'PLAYING'
+        ) {
+          autonomousTarget = pickAutonomousTarget(
+            { x: curX, y: curY },
+            display,
+            settings.positionMode,
+            size,
+            petHeight
+          );
+        } else {
+          autonomousTarget = null;
+        }
+      }
+    }
+
+    let facing: 'left' | 'right' = 'right';
+    if (autonomousTarget) {
+      const moved = stepMovementTowardTarget(
+        { x: curX, y: curY },
+        autonomousTarget,
+        fsm.state,
+        settings.petSpeed,
+        display,
+        size,
+        petHeight
+      );
+      facing = moved.facing;
+      if (!moved.arrived) {
+        petWindow.setPosition(moved.next.x, moved.next.y, false);
+      } else {
+        autonomousTarget = null;
+      }
+    }
+
+    const timer = db.getTimerState();
+    const anim = resolveAnimationFromFSM({
+      fsmState: fsm.state,
+      facing,
+      timerPhase: timer.phase,
+      timerStatus: timer.status,
+    });
+    petWindow.webContents.send('pawmate:pet-state-sync', {
+      animation: anim,
+      facing,
+    });
+  }, 45);
 
   // Re-anchor pet cleanly when monitors or Windows taskbar metrics change
   screen.on('display-metrics-changed', () => {
@@ -254,7 +353,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  if (cursorInterval) clearInterval(cursorInterval);
+  if (motionInterval) clearInterval(motionInterval);
   db?.close();
 });
 

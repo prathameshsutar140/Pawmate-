@@ -8,10 +8,24 @@ import type {
 import { formatMinutesReadable } from './statsEngine';
 
 const SPECIES_FLAVOR: Record<PetSpecies, string> = {
-  shiba: 'tail wag',
   cat: 'soft purr',
+  dog: 'happy tail wag',
+  puppy: 'bouncy ear perk',
+  rabbit: 'happy nose twitch',
   panda: 'gentle ear wiggle',
+  penguin: 'cheerful flipper flap',
+  fox: 'bushy tail swish',
+  hamster: 'tiny cheek wiggle',
+  bear: 'warm steady nod',
+  duck: 'encouraging quack',
+  owl: 'wise head tilt',
+  dinosaur: 'playful mini stomp',
+  dragon: 'sparkling wing flutter',
+  turtle: 'calm shell nod',
+  squirrel: 'fluffy tail bob',
+  shiba: 'tail wag',
   bunny: 'happy nose twitch',
+  custom: 'cheerful bounce',
 };
 
 export function generateOfflineReply(params: {

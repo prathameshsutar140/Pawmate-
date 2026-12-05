@@ -1,9 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SPECIES_INFO } from '@/animations/petSprites';
+import { resolveAnimationFromFSM } from '@/pet-engine/animationController';
+import { pickNextBehaviour } from '@/pet-engine/behaviourScheduler';
+import { ClickBurstDetector } from '@/pet-engine/cursorTracker';
+import {
+  pickAutonomousTarget,
+  stepMovementTowardTarget,
+} from '@/pet-engine/movementController';
+import {
+  createInitialFSM,
+  isFSMStateExpired,
+  type PetFSMContext,
+  stepFSM,
+} from '@/pet-engine/stateMachine';
 import { getDesktopBridge } from '@/services/desktopBridge';
 import { generateOfflineDailySummary, generateOfflineReply } from '@/services/offlineCompanion';
 import { computeTaskbarSnapPosition } from '@/services/petPositioning';
+import { playPawSound } from '@/services/soundEngine';
 import { computeDailyStats, computeWeeklyStats } from '@/services/statsEngine';
 import {
   createInitialTimerState,
@@ -19,6 +34,8 @@ import {
 } from '@/services/timerEngine';
 import type {
   ChatMessage,
+  CustomPetProfile,
+  EntertainmentProp,
   MonitorDisplay,
   PawMateSettings,
   PersistedTimerState,
@@ -35,17 +52,24 @@ export function usePawMate() {
     createInitialTimerState(DEFAULT_SETTINGS)
   );
   const [sessions, setSessions] = useState<ProductivitySession[]>([]);
+  const [customPets, setCustomPets] = useState<CustomPetProfile[]>([]);
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [displays, setDisplays] = useState<MonitorDisplay[]>([]);
   const [petPosition, setPetPosition] = useState<PetCoordinates>({
     x: 1180,
     y: 680,
   });
+  const [fsm, setFsm] = useState<PetFSMContext>(() => createInitialFSM());
+  const [behaviourLog, setBehaviourLog] = useState<
+    Array<{ id: string; state: string; caption: string; at: string }>
+  >([]);
   const [manualAnimation, setManualAnimation] =
     useState<PetAnimationState | null>(null);
   const [facing, setFacing] = useState<'left' | 'right'>('right');
   const [speechBubble, setSpeechBubble] = useState<string | null>(null);
   const [breakReminderOpen, setBreakReminderOpen] = useState(false);
+  const [entertainmentProp, setEntertainmentProp] =
+    useState<EntertainmentProp | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [dailySummary, setDailySummary] = useState<{
@@ -53,9 +77,17 @@ export function usePawMate() {
     source: 'gemini' | 'offline';
   } | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
-  const reactionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync Tailwind dark class with settings.theme
+  const reactionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clickDetectorRef = useRef<ClickBurstDetector>(new ClickBurstDetector());
+  const targetPosRef = useRef<PetCoordinates>(petPosition);
+  const currentPosRef = useRef<PetCoordinates>(petPosition);
+
+  useEffect(() => {
+    currentPosRef.current = petPosition;
+  }, [petPosition]);
+
+  // Sync Tailwind dark class
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
@@ -66,24 +98,32 @@ export function usePawMate() {
     }
   }, [settings.theme]);
 
-  // Initial hydration from Electron IPC or browser storage
+  // Hydrate initial persisted data
   useEffect(() => {
     let active = true;
     async function init() {
-      const [loadedSettings, loadedTimer, loadedSessions, loadedChat, loadedDisplays] =
-        await Promise.all([
-          bridge.getSettings(),
-          bridge.getTimerState(),
-          bridge.getSessions(),
-          bridge.getChatHistory(),
-          bridge.getDisplays(),
-        ]);
+      const [
+        loadedSettings,
+        loadedTimer,
+        loadedSessions,
+        loadedPets,
+        loadedChat,
+        loadedDisplays,
+      ] = await Promise.all([
+        bridge.getSettings(),
+        bridge.getTimerState(),
+        bridge.getSessions(),
+        bridge.getCustomPets(),
+        bridge.getChatHistory(),
+        bridge.getDisplays(),
+      ]);
 
       if (!active) return;
 
       setSettings(loadedSettings);
       setTimer(loadedTimer);
       setSessions(loadedSessions);
+      setCustomPets(loadedPets);
       setChatHistory(loadedChat);
       setDisplays(loadedDisplays);
 
@@ -92,11 +132,17 @@ export function usePawMate() {
         loadedDisplays[0];
       if (loadedSettings.petPosition && !loadedSettings.taskbarSnap) {
         setPetPosition(loadedSettings.petPosition);
+        targetPosRef.current = loadedSettings.petPosition;
       } else if (primaryDisplay) {
         const size = Math.round(112 * loadedSettings.petScale);
-        setPetPosition(
-          computeTaskbarSnapPosition(primaryDisplay, size, size + 24, 28)
+        const snapped = computeTaskbarSnapPosition(
+          primaryDisplay,
+          size,
+          size + 24,
+          28
         );
+        setPetPosition(snapped);
+        targetPosRef.current = snapped;
       }
       setHydrated(true);
     }
@@ -106,7 +152,7 @@ export function usePawMate() {
     };
   }, [bridge]);
 
-  // Update displays on window resize in browser mode
+  // Resize display sync in web mode
   useEffect(() => {
     if (bridge.isElectron || typeof window === 'undefined') return;
     const onResize = async () => {
@@ -114,14 +160,52 @@ export function usePawMate() {
       setDisplays(nextDisplays);
       if (settings.taskbarSnap && nextDisplays[0]) {
         const size = Math.round(112 * settings.petScale);
-        setPetPosition(
-          computeTaskbarSnapPosition(nextDisplays[0], size, size + 24, 28)
+        const snapped = computeTaskbarSnapPosition(
+          nextDisplays[0],
+          size,
+          size + 24,
+          28
         );
+        setPetPosition(snapped);
+        targetPosRef.current = snapped;
       }
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [bridge, settings.taskbarSnap, settings.petScale]);
+
+  const activeCustomPet = useMemo(
+    () => customPets.find((p) => p.id === settings.activePetId) ?? null,
+    [customPets, settings.activePetId]
+  );
+
+  const primaryDisplay = useMemo(
+    () =>
+      displays.find((d) => d.id === settings.selectedMonitorId) ??
+      displays[0] ?? {
+        id: 'primary',
+        label: 'Primary Display',
+        bounds: { x: 0, y: 0, width: 1440, height: 900 },
+        workArea: { x: 0, y: 0, width: 1440, height: 852 },
+        taskbarEdge: 'bottom' as const,
+        taskbarThickness: 48,
+        isPrimary: true,
+        scaleFactor: 1,
+      },
+    [displays, settings.selectedMonitorId]
+  );
+
+  const pushBehaviourLog = useCallback((state: string, caption: string) => {
+    setBehaviourLog((prev) => [
+      {
+        id: `beh_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        state,
+        caption,
+        at: new Date().toLocaleTimeString(),
+      },
+      ...prev.slice(0, 14),
+    ]);
+  }, []);
 
   const triggerReaction = useCallback(
     (anim: PetAnimationState, durationMs: number = 1800) => {
@@ -136,19 +220,120 @@ export function usePawMate() {
     []
   );
 
-  // Derived pet animation state from timer phase when no transient reaction is active
-  const petAnimation: PetAnimationState = useMemo(() => {
-    if (manualAnimation) return manualAnimation;
-    if (timer.status === 'running' || timer.status === 'snoozed') {
-      return timer.phase === 'work' ? 'working' : 'idle';
-    }
-    if (timer.status === 'paused') {
-      return 'sleeping';
-    }
-    return 'idle';
-  }, [manualAnimation, timer.status, timer.phase]);
+  // Autonomous Behaviour FSM & Scheduler Loop
+  useEffect(() => {
+    if (!hydrated || !settings.petVisible || !settings.autonomousMode) return;
 
-  // Timer 1-second tick loop + automatic phase transition handling
+    const interval = setInterval(() => {
+      const now = Date.now();
+      setFsm((prev) => {
+        const ticked = stepFSM(prev, { type: 'TICK', now });
+        if (ticked.state !== prev.state) {
+          return ticked;
+        }
+        if (isFSMStateExpired(ticked, now)) {
+          const nextBeh = pickNextBehaviour(settings.petPersonality, ticked);
+          pushBehaviourLog(nextBeh.state, nextBeh.caption);
+
+          if (
+            nextBeh.state === 'WALKING' ||
+            nextBeh.state === 'RUNNING' ||
+            nextBeh.state === 'PLAYING'
+          ) {
+            const size = Math.round(112 * settings.petScale);
+            targetPosRef.current = pickAutonomousTarget(
+              currentPosRef.current,
+              primaryDisplay,
+              settings.positionMode,
+              size,
+              size + 24
+            );
+          }
+
+          if (nextBeh.state === 'SLEEPING') {
+            playPawSound('sleep', settings.soundEnabled, settings.soundVolume);
+          }
+          return stepFSM(ticked, {
+            type: 'SCHEDULE_STATE',
+            next: nextBeh.state,
+            durationMs: nextBeh.durationMs,
+            now,
+          });
+        }
+        return ticked;
+      });
+    }, 900);
+
+    return () => clearInterval(interval);
+  }, [
+    hydrated,
+    settings.petVisible,
+    settings.autonomousMode,
+    settings.petPersonality,
+    settings.petScale,
+    settings.positionMode,
+    settings.soundEnabled,
+    settings.soundVolume,
+    primaryDisplay,
+    pushBehaviourLog,
+  ]);
+
+  // Smooth autonomous movement stepper (paused when followCursor is on or pet hidden)
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !settings.petVisible ||
+      !settings.autonomousMode ||
+      settings.followCursor ||
+      settings.positionMode === 'fixed'
+    ) {
+      return;
+    }
+
+    const size = Math.round(112 * settings.petScale);
+    const interval = setInterval(() => {
+      const step = stepMovementTowardTarget(
+        currentPosRef.current,
+        targetPosRef.current,
+        fsm.state,
+        settings.petSpeed,
+        primaryDisplay,
+        size,
+        size + 24
+      );
+      if (!step.arrived) {
+        setFacing(step.facing);
+        setPetPosition(step.next);
+      }
+    }, 36);
+
+    return () => clearInterval(interval);
+  }, [
+    hydrated,
+    settings.petVisible,
+    settings.autonomousMode,
+    settings.followCursor,
+    settings.positionMode,
+    settings.petScale,
+    settings.petSpeed,
+    fsm.state,
+    primaryDisplay,
+  ]);
+
+  // Resolved animation from FSM + timer + manual override
+  const petAnimation: PetAnimationState = useMemo(
+    () =>
+      resolveAnimationFromFSM({
+        fsmState: fsm.state,
+        facing,
+        timerPhase: timer.phase,
+        timerStatus: timer.status,
+        manualOverride: manualAnimation,
+      }),
+    [fsm.state, facing, timer.phase, timer.status, manualAnimation]
+  );
+
+  // Productivity Timer 1s tick loop
   useEffect(() => {
     if (!hydrated) return;
     if (timer.status !== 'running' && timer.status !== 'snoozed') return;
@@ -167,7 +352,9 @@ export function usePawMate() {
           setSpeechBubble(
             `Great focus block! Take ${settings.breakMinutes}m for: ${activity.title}.`
           );
-          triggerReaction('happy', 3200);
+          setFsm((f) => stepFSM(f, { type: 'BREAK_START', now: Date.now() }));
+          triggerReaction('begging', 3400);
+          playPawSound('notification', settings.soundEnabled, settings.soundVolume);
           if (settings.notificationsEnabled) {
             bridge.notifyUser(
               `${settings.petName}: Time for a ${settings.breakMinutes}-minute break`,
@@ -178,10 +365,12 @@ export function usePawMate() {
           setBreakReminderOpen(false);
           setSpeechBubble(
             settings.autoStartSessions
-              ? `Break finished. Starting your ${settings.workMinutes}-minute focus cycle.`
-              : `Break finished. Ready when you want to start your next focus block.`
+              ? `Break finished! Starting your ${settings.workMinutes}-minute focus session.`
+              : `Break complete. Ready whenever you want to start focusing.`
           );
+          setFsm((f) => stepFSM(f, { type: 'WAKE_UP', now: Date.now() }));
           triggerReaction('working', 2400);
+          playPawSound('notification', settings.soundEnabled, settings.soundVolume);
           if (settings.notificationsEnabled) {
             bridge.notifyUser(
               `${settings.petName}: Break complete`,
@@ -208,7 +397,6 @@ export function usePawMate() {
       const updated = await bridge.saveSettings(patch);
       setSettings(updated);
 
-      // Update idle timer durations immediately if timer is idle on the matching phase
       setTimer((prev) => {
         if (prev.status !== 'idle') return prev;
         const targetMins =
@@ -236,8 +424,10 @@ export function usePawMate() {
       bridge.saveTimerState(next);
       return next;
     });
+    setFsm((f) => stepFSM(f, { type: 'WORK_START', now: Date.now() }));
     triggerReaction('happy', 1200);
-  }, [bridge, triggerReaction]);
+    playPawSound('happy', settings.soundEnabled, settings.soundVolume);
+  }, [bridge, settings.soundEnabled, settings.soundVolume, triggerReaction]);
 
   const handlePause = useCallback(() => {
     setTimer((prev) => {
@@ -319,20 +509,137 @@ export function usePawMate() {
   );
 
   const handlePetClick = useCallback(() => {
-    const reactions: PetAnimationState[] = ['happy', 'surprised', 'happy'];
-    const chosen = reactions[Math.floor(Math.random() * reactions.length)];
-    triggerReaction(chosen, 1600);
+    const now = Date.now();
+    const clickType = clickDetectorRef.current.registerClick(now);
+
+    if (clickType === 'rapid') {
+      setFsm((f) => stepFSM(f, { type: 'RAPID_CLICK', now }));
+      triggerReaction('dancing', 2800);
+      playPawSound('playful', settings.soundEnabled, settings.soundVolume);
+      setSpeechBubble(`${settings.petName} bursts into a joyful dance!`);
+      pushBehaviourLog('DANCING', 'Rapid click dance celebration');
+      return;
+    }
+
+    setFsm((f) => stepFSM(f, { type: 'CLICK', now }));
+    triggerReaction('happy', 1800);
+    playPawSound('happy', settings.soundEnabled, settings.soundVolume);
     const messages = [
       `${settings.petName} leans into your hand with a warm wag.`,
       `Steady focus wins the day! ${settings.petName} is cheering beside your taskbar.`,
       `Remember to unclench your jaw and drop your shoulders.`,
     ];
     setSpeechBubble(messages[Math.floor(Math.random() * messages.length)]);
-  }, [settings.petName, triggerReaction]);
+  }, [
+    settings.petName,
+    settings.soundEnabled,
+    settings.soundVolume,
+    triggerReaction,
+    pushBehaviourLog,
+  ]);
+
+  // Entertainment System Actions (100% local, zero AI required)
+  const triggerEntertainment = useCallback(
+    (action: 'treat' | 'fetch' | 'dance' | 'trick' | 'sleep' | 'wake') => {
+      const now = Date.now();
+      const speciesMeta = SPECIES_INFO[settings.petSpecies];
+
+      switch (action) {
+        case 'treat':
+          setFsm((f) => stepFSM(f, { type: 'GIVE_TREAT', now }));
+          triggerReaction('happy', 2600);
+          playPawSound('happy', settings.soundEnabled, settings.soundVolume);
+          setEntertainmentProp({
+            id: `prop_${now}`,
+            type: 'treat',
+            x: currentPosRef.current.x + 28,
+            y: currentPosRef.current.y - 24,
+            vx: 0,
+            vy: 0,
+            active: true,
+          });
+          setSpeechBubble(`${settings.petName} happily munches the treat!`);
+          setTimeout(() => setEntertainmentProp(null), 2200);
+          break;
+
+        case 'fetch': {
+          setFsm((f) => stepFSM(f, { type: 'PLAY_BALL', now }));
+          triggerReaction('playing', 3500);
+          playPawSound('playful', settings.soundEnabled, settings.soundVolume);
+          const tossX = Math.max(
+            40,
+            Math.min(
+              primaryDisplay.workArea.width - 140,
+              currentPosRef.current.x + (currentPosRef.current.x > 600 ? -240 : 240)
+            )
+          );
+          targetPosRef.current = { x: tossX, y: currentPosRef.current.y };
+          setEntertainmentProp({
+            id: `prop_${now}`,
+            type: 'ball',
+            x: tossX,
+            y: currentPosRef.current.y + 40,
+            vx: 0,
+            vy: 0,
+            active: true,
+          });
+          setSpeechBubble(`${settings.petName} sprints after the bouncing ball!`);
+          setTimeout(() => setEntertainmentProp(null), 3500);
+          break;
+        }
+
+        case 'dance':
+          setFsm((f) => stepFSM(f, { type: 'DANCE_TRIGGER', now }));
+          triggerReaction('dancing', 3800);
+          playPawSound('playful', settings.soundEnabled, settings.soundVolume);
+          setSpeechBubble(`${settings.petName} performs a celebratory desktop dance!`);
+          break;
+
+        case 'trick':
+          setFsm((f) => stepFSM(f, { type: 'PLAY_BALL', now }));
+          triggerReaction('jumping', 2600);
+          playPawSound('playful', settings.soundEnabled, settings.soundVolume);
+          setSpeechBubble(
+            `${settings.petName} performs ${speciesMeta?.trickLabel ?? 'a cute trick'}!`
+          );
+          break;
+
+        case 'sleep':
+          setFsm((f) =>
+            stepFSM(f, {
+              type: 'SCHEDULE_STATE',
+              next: 'SLEEPING',
+              durationMs: 18000,
+              now,
+            })
+          );
+          triggerReaction('sleeping', 6000);
+          playPawSound('sleep', settings.soundEnabled, settings.soundVolume);
+          setSpeechBubble(`${settings.petName} curls up for a cozy nap.`);
+          break;
+
+        case 'wake':
+          setFsm((f) => stepFSM(f, { type: 'WAKE_UP', now }));
+          triggerReaction('surprised', 1400);
+          playPawSound('happy', settings.soundEnabled, settings.soundVolume);
+          setSpeechBubble(`${settings.petName} stretches and wakes right up!`);
+          break;
+      }
+    },
+    [
+      settings.petName,
+      settings.petSpecies,
+      settings.soundEnabled,
+      settings.soundVolume,
+      primaryDisplay.workArea.width,
+      triggerReaction,
+    ]
+  );
 
   const handleMovePet = useCallback(
     (coords: PetCoordinates) => {
       setPetPosition(coords);
+      targetPosRef.current = coords;
       bridge.movePetWindow(coords);
     },
     [bridge]
@@ -343,14 +650,86 @@ export function usePawMate() {
       const targetId = monitorId ?? settings.selectedMonitorId;
       const coords = await bridge.snapPetToTaskbar(targetId);
       setPetPosition(coords);
+      targetPosRef.current = coords;
       await updateSettings({
         taskbarSnap: true,
+        positionMode: 'taskbar',
         selectedMonitorId: targetId,
         petPosition: coords,
       });
       triggerReaction('happy', 1100);
     },
     [bridge, settings.selectedMonitorId, updateSettings, triggerReaction]
+  );
+
+  // Custom & Built-in Pet Management
+  const saveCustomPetProfile = useCallback(
+    async (pet: CustomPetProfile, activateNow: boolean = true) => {
+      const updatedList = await bridge.saveCustomPet(pet);
+      setCustomPets(updatedList);
+      if (activateNow) {
+        await updateSettings({
+          activePetId: pet.id,
+          petName: pet.name,
+          petSpecies: pet.species,
+          petStyle: pet.style,
+          petPersonality: pet.personality,
+          petPalette: pet.palette,
+          petAccessory: pet.accessory,
+          petVisible: true,
+        });
+        triggerReaction('happy', 2000);
+      }
+      return updatedList;
+    },
+    [bridge, updateSettings, triggerReaction]
+  );
+
+  const deleteCustomPetProfile = useCallback(
+    async (id: string) => {
+      const updated = await bridge.deleteCustomPet(id);
+      setCustomPets(updated);
+      if (settings.activePetId === id) {
+        if (updated[0]) {
+          const nextPet = updated[0];
+          await updateSettings({
+            activePetId: nextPet.id,
+            petName: nextPet.name,
+            petSpecies: nextPet.species,
+            petStyle: nextPet.style,
+            petPersonality: nextPet.personality,
+            petPalette: nextPet.palette,
+            petAccessory: nextPet.accessory,
+          });
+        } else {
+          const fallbackSpecies =
+            settings.petSpecies === 'custom' ? 'puppy' : settings.petSpecies;
+          await updateSettings({
+            activePetId: `builtin_${fallbackSpecies}`,
+            petSpecies: fallbackSpecies,
+          });
+        }
+      }
+    },
+    [bridge, settings.activePetId, settings.petSpecies, updateSettings]
+  );
+
+  const activatePetProfile = useCallback(
+    async (pet: CustomPetProfile) => {
+      await updateSettings({
+        activePetId: pet.id,
+        petName: pet.name,
+        petSpecies: pet.species,
+        petStyle: pet.style,
+        petPersonality: pet.personality,
+        petPalette: pet.palette,
+        petAccessory: pet.accessory,
+        petVisible: true,
+      });
+      triggerReaction('happy', 1800);
+      setSpeechBubble(`${pet.name} hopped onto your desktop!`);
+    },
+    [updateSettings, triggerReaction]
   );
 
   const dailyStats = useMemo(() => computeDailyStats(sessions), [sessions]);
@@ -375,6 +754,7 @@ export function usePawMate() {
       const payload = {
         message: trimmed,
         personality: settings.aiPersonality,
+        petPersonality: settings.petPersonality,
         petName: settings.petName,
         petSpecies: settings.petSpecies,
         timerPhase: timer.phase,
@@ -432,6 +812,7 @@ export function usePawMate() {
       bridge,
       settings.aiEnabled,
       settings.aiPersonality,
+      settings.petPersonality,
       settings.petName,
       settings.petSpecies,
       timer.phase,
@@ -495,22 +876,12 @@ export function usePawMate() {
     setTimer(createInitialTimerState(settings, Date.now()));
   }, [bridge, settings]);
 
-  const clearChat = useCallback(async () => {
-    await bridge.clearChatHistory();
-    setChatHistory([]);
-    setAiError(null);
-  }, [bridge]);
-
-  // Listen for Electron tray timer commands
   useEffect(() => {
     if (!bridge.onTimerCommand) return;
     return bridge.onTimerCommand((cmd) => {
       if (cmd === 'toggle') {
-        if (timer.status === 'running') {
-          handlePause();
-        } else {
-          handleStart();
-        }
+        if (timer.status === 'running') handlePause();
+        else handleStart();
       } else if (cmd === 'skip') {
         handleSkip();
       } else if (cmd === 'reset') {
@@ -526,11 +897,16 @@ export function usePawMate() {
     updateSettings,
     timer,
     sessions,
+    customPets,
+    activeCustomPet,
     dailyStats,
     weeklyStats,
     chatHistory,
     displays,
+    primaryDisplay,
     petPosition,
+    fsm,
+    behaviourLog,
     petAnimation,
     setManualAnimation,
     facing,
@@ -539,6 +915,7 @@ export function usePawMate() {
     setSpeechBubble,
     breakReminderOpen,
     setBreakReminderOpen,
+    entertainmentProp,
     aiLoading,
     aiError,
     setAiError,
@@ -554,10 +931,14 @@ export function usePawMate() {
     handlePetClick,
     handleMovePet,
     handleSnapTaskbar,
+    triggerEntertainment,
+    saveCustomPetProfile,
+    deleteCustomPetProfile,
+    activatePetProfile,
     sendCompanionMessage,
     requestDailySummary,
+    analyzePetPhoto: bridge.analyzePetPhoto?.bind(bridge),
     clearAllSessions,
-    clearChat,
     notifyUser: bridge.notifyUser.bind(bridge),
     minimizeToTray: bridge.minimizeToTray.bind(bridge),
   };

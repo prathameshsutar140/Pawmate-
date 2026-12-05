@@ -8,15 +8,21 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "rewriteRelativeImportExtensions": true
   },
   "include": [
     "electron/**/*.ts",
     "services/**/*.ts",
+    "pet-engine/**/*.ts",
+    "animation/**/*.ts",
+    "animations/petSprites.ts",
     "types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
-    "services/desktopBridge.ts"
+    "services/desktopBridge.ts",
+    "services/imageService.ts",
+    "services/soundEngine.ts"
   ]
 }

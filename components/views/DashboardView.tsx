@@ -6,19 +6,25 @@ import {
   BellOff,
   CheckCircle2,
   Coffee,
+  Cookie,
   FastForward,
   Hand,
   MessageSquare,
-  MousePointerClick,
+  Moon,
+  Music,
   Pause,
   Play,
   RotateCcw,
   Send,
   Sparkles,
+  Sun,
   Timer as TimerIcon,
+  Wand2,
   WifiOff,
 } from 'lucide-react';
+import { ANIMATION_LABELS } from '@/animations/petSprites';
 import { PetCharacter } from '@/components/pet/PetCharacter';
+import type { PetFSMContext } from '@/pet-engine/stateMachine';
 import { formatMinutesReadable } from '@/services/statsEngine';
 import {
   BREAK_ACTIVITIES,
@@ -27,6 +33,7 @@ import {
 } from '@/services/timerEngine';
 import type {
   ChatMessage,
+  CustomPetProfile,
   DailyStatsSummary,
   PawMateSettings,
   PersistedTimerState,
@@ -36,9 +43,11 @@ import type {
 
 interface DashboardViewProps {
   settings: PawMateSettings;
+  activeCustomPet: CustomPetProfile | null;
   timer: PersistedTimerState;
   dailyStats: DailyStatsSummary;
   weeklyStats: WeeklyStatsSummary;
+  fsm: PetFSMContext;
   petAnimation: PetAnimationState;
   facing: 'left' | 'right';
   chatHistory: ChatMessage[];
@@ -55,6 +64,9 @@ interface DashboardViewProps {
   onSnooze: (mins?: number) => void;
   onPetClick: () => void;
   onSnapTaskbar: () => void;
+  onTriggerEntertainment: (
+    action: 'treat' | 'fetch' | 'dance' | 'trick' | 'sleep' | 'wake'
+  ) => void;
   onUpdateSettings: (patch: Partial<PawMateSettings>) => void;
   onSendMessage: (msg: string, forceOffline?: boolean) => void;
   onRequestSummary: (forceOffline?: boolean) => void;
@@ -64,9 +76,11 @@ interface DashboardViewProps {
 
 export function DashboardView({
   settings,
+  activeCustomPet,
   timer,
   dailyStats,
   weeklyStats,
+  fsm,
   petAnimation,
   facing,
   chatHistory,
@@ -83,6 +97,7 @@ export function DashboardView({
   onSnooze,
   onPetClick,
   onSnapTaskbar,
+  onTriggerEntertainment,
   onUpdateSettings,
   onSendMessage,
   onRequestSummary,
@@ -150,7 +165,7 @@ export function DashboardView({
         </div>
       )}
 
-      {/* Primary Split: Focus Timer + Companion Stage */}
+      {/* Primary Split: Focus Timer + Active Companion Stage & Entertainment */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Focus Timer Card */}
         <section className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between">
@@ -209,7 +224,7 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Primary Controls */}
+          {/* Primary Timer Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
             {timer.status === 'idle' && (
               <button
@@ -273,12 +288,12 @@ export function DashboardView({
           </div>
         </section>
 
-        {/* Companion Stage Card */}
+        {/* Companion Stage + Entertainment Card */}
         <section className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Desktop Companion · {petAnimation}
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 capitalize">
+                {settings.petSpecies} · {ANIMATION_LABELS[petAnimation]} · {fsm.state}
               </p>
               <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                 {settings.petName}
@@ -291,56 +306,92 @@ export function DashboardView({
               }
               className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
             >
-              {settings.petVisible ? 'Overlay On' : 'Overlay Hidden'}
+              {settings.petVisible ? 'Desktop Pet On' : 'Desktop Pet Hidden'}
             </button>
           </div>
 
-          <div className="my-4 flex flex-col items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 py-5 px-4">
+          <div className="my-4 flex flex-col items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 py-4 px-4">
             <PetCharacter
               species={settings.petSpecies}
+              style={settings.petStyle}
               palette={settings.petPalette}
               accessory={settings.petAccessory}
               animation={petAnimation}
               facing={facing}
-              size={124}
+              size={118}
+              cutoutDataUrl={activeCustomPet?.cutoutDataUrl}
+              rigColors={activeCustomPet?.rigColors}
+              earType={activeCustomPet?.earType}
               onClick={onPetClick}
               ariaLabel={`Interact with ${settings.petName}`}
             />
-            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              Click {settings.petName} for a reaction or drag the floating overlay
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Single click to pet · 3× click to dance · Drag overlay anywhere
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Local Entertainment Controls (Zero AI required) */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={onPetClick}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <Hand className="h-3.5 w-3.5" />
               Pet
             </button>
             <button
               type="button"
-              onClick={onSnapTaskbar}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+              onClick={() => onTriggerEntertainment('treat')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              <Anchor className="h-3.5 w-3.5" />
-              Snap to Taskbar
+              <Cookie className="h-3.5 w-3.5" />
+              Treat
+            </button>
+            <button
+              type="button"
+              onClick={() => onTriggerEntertainment('fetch')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              Fetch Ball
+            </button>
+            <button
+              type="button"
+              onClick={() => onTriggerEntertainment('dance')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Music className="h-3.5 w-3.5" />
+              Dance
             </button>
             <button
               type="button"
               onClick={() =>
-                onUpdateSettings({ followCursor: !settings.followCursor })
+                onTriggerEntertainment(
+                  fsm.state === 'SLEEPING' ? 'wake' : 'sleep'
+                )
               }
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap transition-colors ${
-                settings.followCursor
-                  ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              <MousePointerClick className="h-3.5 w-3.5" />
-              Follow Cursor: {settings.followCursor ? 'On' : 'Off'}
+              {fsm.state === 'SLEEPING' ? (
+                <>
+                  <Sun className="h-3.5 w-3.5" />
+                  Wake
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5" />
+                  Nap
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onSnapTaskbar}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Anchor className="h-3.5 w-3.5" />
+              Taskbar
             </button>
           </div>
         </section>
@@ -359,7 +410,7 @@ export function DashboardView({
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Completed Cycles</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Completed Sessions</p>
           <p className="mt-1 text-2xl font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {dailyStats.completedWorkCount}
           </p>
@@ -391,7 +442,6 @@ export function DashboardView({
 
       {/* Bottom Split: Break Wellness Queue + Optional AI Companion */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Break Wellness Suggestions */}
         <section className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
           <div className="flex items-center justify-between gap-2 mb-4">
             <div>
@@ -431,7 +481,6 @@ export function DashboardView({
           </div>
         </section>
 
-        {/* Conversational AI Companion & Daily Summary */}
         <section className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -440,7 +489,7 @@ export function DashboardView({
                   Companion Chat & Daily Summary
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Personality: {settings.aiPersonality} ·{' '}
+                  AI Personality: {settings.aiPersonality} ·{' '}
                   {settings.aiEnabled ? 'Gemini AI Optional Mode' : 'Local Offline Mode'}
                 </p>
               </div>
@@ -471,7 +520,6 @@ export function DashboardView({
               </div>
             </div>
 
-            {/* Daily Summary Output */}
             {dailySummary && (
               <div className="mb-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
@@ -483,7 +531,6 @@ export function DashboardView({
               </div>
             )}
 
-            {/* API Error Banner with Explicit Offline Option */}
             {aiError && (
               <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <p className="text-xs text-amber-800 dark:text-amber-300">
@@ -512,13 +559,12 @@ export function DashboardView({
               </div>
             )}
 
-            {/* Chat Feed */}
             <div className="h-44 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2.5">
               {chatHistory.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 dark:text-slate-400 px-4">
                   <MessageSquare className="h-5 w-5 mb-1.5 opacity-60" />
                   <p className="text-xs">
-                    Ask {settings.petName} for a focus check-in, break advice, or encouragement.
+                    Chat with {settings.petName} for focus encouragement, jokes, or break reminders.
                   </p>
                 </div>
               ) : (
@@ -554,7 +600,7 @@ export function DashboardView({
               type="text"
               value={promptInput}
               onChange={(e) => setPromptInput(e.target.value)}
-              placeholder={`Message ${settings.petName} (e.g. "How is my focus today?")`}
+              placeholder={`Message ${settings.petName} (e.g. "Have I been coding long?")`}
               className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
             <button

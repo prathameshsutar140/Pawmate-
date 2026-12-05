@@ -1,11 +1,76 @@
-export type PetSpecies = 'shiba' | 'cat' | 'panda' | 'bunny';
+export type PetSpecies =
+  | 'cat'
+  | 'dog'
+  | 'puppy'
+  | 'rabbit'
+  | 'panda'
+  | 'penguin'
+  | 'fox'
+  | 'hamster'
+  | 'bear'
+  | 'duck'
+  | 'owl'
+  | 'dinosaur'
+  | 'dragon'
+  | 'turtle'
+  | 'squirrel'
+  | 'shiba'
+  | 'bunny'
+  | 'custom';
+
+export type CharacterStyle =
+  | 'cute_cartoon'
+  | 'kawaii'
+  | 'pixel_art'
+  | 'anime'
+  | 'soft_3d'
+  | 'fantasy';
+
+export type PetPersonality =
+  | 'calm'
+  | 'playful'
+  | 'energetic'
+  | 'shy'
+  | 'friendly';
+
+export type PetPositionMode = 'taskbar' | 'desktop' | 'floating' | 'fixed';
+
+export type CursorSensitivity = 'low' | 'medium' | 'high';
+
+export type PetFSMState =
+  | 'IDLE'
+  | 'SLEEPING'
+  | 'WAKING'
+  | 'WALKING'
+  | 'RUNNING'
+  | 'JUMPING'
+  | 'PLAYING'
+  | 'DANCING'
+  | 'HAPPY'
+  | 'SAD'
+  | 'SURPRISED'
+  | 'CURIOUS'
+  | 'WATCHING_CURSOR'
+  | 'LOOKING_AROUND'
+  | 'RESTING'
+  | 'ATTENTION_SEEKING';
 
 export type PetAnimationState =
   | 'idle'
-  | 'walking'
   | 'sleeping'
+  | 'walking'
+  | 'walking_left'
+  | 'walking_right'
+  | 'running'
+  | 'jumping'
+  | 'sitting'
+  | 'looking_around'
   | 'happy'
   | 'surprised'
+  | 'playing'
+  | 'dancing'
+  | 'watching_cursor'
+  | 'begging'
   | 'working';
 
 export type PetAccessory =
@@ -13,9 +78,11 @@ export type PetAccessory =
   | 'glasses'
   | 'scarf'
   | 'headphones'
-  | 'sprout';
+  | 'sprout'
+  | 'collar'
+  | 'crown';
 
-export type PetPalette = 'classic' | 'midnight' | 'sakura' | 'sage';
+export type PetPalette = 'classic' | 'midnight' | 'sakura' | 'sage' | 'golden';
 
 export type AIPersonality = 'gentle' | 'coach' | 'playful' | 'minimal';
 
@@ -40,24 +107,77 @@ export interface PetCoordinates {
   y: number;
 }
 
+export interface CustomPetRigColors {
+  coatPrimary: string;
+  coatSecondary: string;
+  belly: string;
+  earInner: string;
+  nose: string;
+  cheek: string;
+}
+
+export interface CustomPetProfile {
+  id: string;
+  name: string;
+  species: PetSpecies;
+  style: CharacterStyle;
+  personality: PetPersonality;
+  palette: PetPalette;
+  accessory: PetAccessory;
+  /** Clean transparent cutout PNG data URL or local static image path */
+  cutoutDataUrl?: string;
+  /** Optional raw uploaded photo thumbnail kept strictly local */
+  sourcePreviewUrl?: string;
+  /** Pre-generated transparent sprite sheet PNG data URL */
+  spriteSheetDataUrl?: string;
+  /** Articulated rig colors extracted from the photo or chosen by style */
+  rigColors: CustomPetRigColors;
+  /** Ear shape hint for articulated rig */
+  earType: 'pointed' | 'floppy' | 'round' | 'tufted' | 'horns';
+  createdAt: string;
+  isBuiltin?: boolean;
+  tagline?: string;
+}
+
+export interface EntertainmentProp {
+  id: string;
+  type: 'ball' | 'treat' | 'yarn' | 'confetti';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  active: boolean;
+}
+
 export interface PawMateSettings {
   workMinutes: number;
   breakMinutes: number;
   autoStartSessions: boolean;
   followCursor: boolean;
+  cursorTracking: boolean;
+  autonomousMode: boolean;
+  cursorSensitivity: CursorSensitivity;
+  positionMode: PetPositionMode;
   alwaysOnTop: boolean;
   clickThrough: boolean;
   launchAtStartup: boolean;
   minimizeToTray: boolean;
   notificationsEnabled: boolean;
+  soundEnabled: boolean;
+  soundVolume: number;
   aiEnabled: boolean;
+  aiImageConsent: boolean;
   aiPersonality: AIPersonality;
+  petPersonality: PetPersonality;
   theme: ThemeMode;
+  activePetId: string;
   petSpecies: PetSpecies;
+  petStyle: CharacterStyle;
   petName: string;
   petAccessory: PetAccessory;
   petPalette: PetPalette;
   petScale: number;
+  petSpeed: number;
   petVisible: boolean;
   taskbarSnap: boolean;
   selectedMonitorId: string;
@@ -149,6 +269,7 @@ export interface WeeklyStatsSummary {
 export interface CompanionRequestPayload {
   message: string;
   personality: AIPersonality;
+  petPersonality: PetPersonality;
   petName: string;
   petSpecies: PetSpecies;
   timerPhase: TimerPhase;
@@ -167,6 +288,12 @@ export interface DailySummaryRequestPayload {
   streakDays: number;
 }
 
+export interface PetPhotoAnalyzePayload {
+  imageDataUrl: string;
+  petName: string;
+  style: CharacterStyle;
+}
+
 export interface PawMateBridgeAPI {
   isElectron: boolean;
   platform: string;
@@ -177,6 +304,9 @@ export interface PawMateBridgeAPI {
   getSessions: () => Promise<ProductivitySession[]>;
   recordSession: (session: ProductivitySession) => Promise<ProductivitySession[]>;
   clearSessions: () => Promise<void>;
+  getCustomPets: () => Promise<CustomPetProfile[]>;
+  saveCustomPet: (pet: CustomPetProfile) => Promise<CustomPetProfile[]>;
+  deleteCustomPet: (id: string) => Promise<CustomPetProfile[]>;
   getChatHistory: () => Promise<ChatMessage[]>;
   appendChatMessage: (message: ChatMessage) => Promise<ChatMessage[]>;
   clearChatHistory: () => Promise<void>;
@@ -186,11 +316,30 @@ export interface PawMateBridgeAPI {
   setPetClickThrough: (enabled: boolean) => Promise<void>;
   setPetVisibility: (visible: boolean) => Promise<void>;
   notifyUser: (title: string, body: string) => Promise<void>;
-  askCompanion: (payload: CompanionRequestPayload) => Promise<{ reply: string; source: 'gemini' | 'offline'; error?: string }>;
-  generateDailySummary: (payload: DailySummaryRequestPayload) => Promise<{ summary: string; source: 'gemini' | 'offline'; error?: string }>;
+  askCompanion: (
+    payload: CompanionRequestPayload
+  ) => Promise<{ reply: string; source: 'gemini' | 'offline'; error?: string }>;
+  generateDailySummary: (
+    payload: DailySummaryRequestPayload
+  ) => Promise<{ summary: string; source: 'gemini' | 'offline'; error?: string }>;
+  analyzePetPhoto?: (
+    payload: PetPhotoAnalyzePayload
+  ) => Promise<{
+    species: PetSpecies;
+    personality: PetPersonality;
+    earType: CustomPetProfile['earType'];
+    rigColors: CustomPetRigColors;
+    tagline: string;
+    source: 'gemini' | 'offline';
+    error?: string;
+  }>;
   minimizeToTray: () => Promise<void>;
+  openDashboard?: () => Promise<void>;
   onTimerCommand?: (callback: (command: 'toggle' | 'skip' | 'reset') => void) => () => void;
-  onPetStateSync?: (callback: (state: { animation: PetAnimationState; facing: 'left' | 'right' }) => void) => () => void;
+  onSettingsUpdated?: (callback: (settings: PawMateSettings) => void) => () => void;
+  onPetStateSync?: (
+    callback: (state: { animation: PetAnimationState; facing: 'left' | 'right' }) => void
+  ) => () => void;
 }
 
 declare global {

@@ -6,13 +6,19 @@ import {
 } from '../../services/petPositioning';
 import type { MonitorDisplay } from '../../types/pawmate';
 import type { PawMateDatabase } from '../database/sqlite';
-import { askMainGeminiCompanion, generateMainDailySummary } from '../services/gemini';
+import {
+  analyzeMainPetPhoto,
+  askMainGeminiCompanion,
+  generateMainDailySummary,
+} from '../services/gemini';
 import { showGentleNotification } from '../services/notifications';
 import {
   validateChatMessage,
   validateCompanionPayload,
   validateCoordinates,
+  validateCustomPetProfile,
   validateNotificationArgs,
+  validatePetPhotoAnalyzePayload,
   validateSession,
   validateSettingsPatch,
   validateSummaryPayload,
@@ -44,11 +50,12 @@ export interface MainIpcContext {
   db: PawMateDatabase;
   getDashboardWindow: () => BrowserWindow | null;
   getPetWindow: () => BrowserWindow | null;
+  showDashboard: () => void;
   refreshTray: () => void;
 }
 
 export function registerIpcHandlers(ctx: MainIpcContext): void {
-  const { db, getDashboardWindow, getPetWindow, refreshTray } = ctx;
+  const { db, getDashboardWindow, getPetWindow, showDashboard, refreshTray } = ctx;
 
   ipcMain.handle('pawmate:get-settings', () => {
     return db.getSettings();
@@ -77,6 +84,11 @@ export function registerIpcHandlers(ctx: MainIpcContext): void {
       const size = Math.round(140 * updated.petScale);
       petWin.setSize(size, size + 28);
       petWin.webContents.send('pawmate:settings-updated', updated);
+    }
+
+    const dashWin = getDashboardWindow();
+    if (dashWin && !dashWin.isDestroyed()) {
+      dashWin.webContents.send('pawmate:settings-updated', updated);
     }
 
     refreshTray();
@@ -108,6 +120,27 @@ export function registerIpcHandlers(ctx: MainIpcContext): void {
 
   ipcMain.handle('pawmate:clear-sessions', () => {
     db.clearSessions();
+  });
+
+  ipcMain.handle('pawmate:get-custom-pets', () => {
+    return db.getCustomPets();
+  });
+
+  ipcMain.handle('pawmate:save-custom-pet', (_event, rawPet: unknown) => {
+    const valid = validateCustomPetProfile(rawPet);
+    const updated = db.saveCustomPet(valid);
+    const petWin = getPetWindow();
+    if (petWin && !petWin.isDestroyed()) {
+      petWin.webContents.send('pawmate:settings-updated', db.getSettings());
+    }
+    return updated;
+  });
+
+  ipcMain.handle('pawmate:delete-custom-pet', (_event, rawId: unknown) => {
+    if (typeof rawId !== 'string' || !rawId.trim()) {
+      throw new Error('Custom pet ID must be a non-empty string.');
+    }
+    return db.deleteCustomPet(rawId.trim().slice(0, 64));
   });
 
   ipcMain.handle('pawmate:get-chat-history', () => {
@@ -142,6 +175,7 @@ export function registerIpcHandlers(ctx: MainIpcContext): void {
     db.saveSettings({
       petPosition: coords,
       taskbarSnap: true,
+      positionMode: 'taskbar',
       selectedMonitorId: display.id,
     });
     return coords;
@@ -209,10 +243,41 @@ export function registerIpcHandlers(ctx: MainIpcContext): void {
     }
   );
 
+  ipcMain.handle(
+    'pawmate:analyze-pet-photo',
+    async (_event, rawPayload: unknown) => {
+      const settings = db.getSettings();
+      if (!settings.aiImageConsent) {
+        return {
+          species: 'custom' as const,
+          personality: 'friendly' as const,
+          earType: 'pointed' as const,
+          rigColors: {
+            coatPrimary: '#D6A87C',
+            coatSecondary: '#8B6240',
+            belly: '#FFF9F2',
+            earInner: '#F5C4C4',
+            nose: '#1E293B',
+            cheek: '#FCA5A5',
+          },
+          tagline: 'Local personal pet',
+          source: 'offline' as const,
+          error: 'Photo AI analysis requires explicit consent in Settings.',
+        };
+      }
+      const payload = validatePetPhotoAnalyzePayload(rawPayload);
+      return analyzeMainPetPhoto(payload);
+    }
+  );
+
   ipcMain.handle('pawmate:minimize-to-tray', () => {
     const dash = getDashboardWindow();
     if (dash && !dash.isDestroyed()) {
       dash.hide();
     }
+  });
+
+  ipcMain.handle('pawmate:open-dashboard', () => {
+    showDashboard();
   });
 }

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'node:path';
 import type {
   ChatMessage,
+  CustomPetProfile,
   PawMateSettings,
   PersistedTimerState,
   ProductivitySession,
@@ -56,6 +57,14 @@ export class PawMateDatabase {
         timestamp TEXT NOT NULL,
         source TEXT NOT NULL CHECK (source IN ('gemini', 'offline'))
       );
+
+      CREATE TABLE IF NOT EXISTS custom_pets (
+        id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_custom_pets_created ON custom_pets(created_at DESC);
     `);
   }
 
@@ -183,6 +192,40 @@ export class PawMateDatabase {
     this.db.prepare('DELETE FROM sessions').run();
     const settings = this.getSettings();
     this.saveTimerState(createInitialTimerState(settings, Date.now()));
+  }
+
+  getCustomPets(): CustomPetProfile[] {
+    const rows = this.db
+      .prepare('SELECT payload FROM custom_pets ORDER BY created_at DESC LIMIT 40')
+      .all() as Array<{ payload: string }>;
+
+    const saved: CustomPetProfile[] = [];
+    for (const row of rows) {
+      try {
+        saved.push(JSON.parse(row.payload) as CustomPetProfile);
+      } catch {
+        // Ignore corrupted row cleanly
+      }
+    }
+
+    return saved;
+  }
+
+  saveCustomPet(pet: CustomPetProfile): CustomPetProfile[] {
+    this.db
+      .prepare(
+        `INSERT INTO custom_pets (id, payload, created_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET payload = excluded.payload`
+      )
+      .run(pet.id, JSON.stringify(pet), pet.createdAt);
+
+    return this.getCustomPets();
+  }
+
+  deleteCustomPet(id: string): CustomPetProfile[] {
+    this.db.prepare('DELETE FROM custom_pets WHERE id = ?').run(id);
+    return this.getCustomPets();
   }
 
   getChatHistory(limit: number = 60): ChatMessage[] {

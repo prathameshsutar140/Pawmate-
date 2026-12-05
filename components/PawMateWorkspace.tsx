@@ -2,26 +2,35 @@
 
 import React, { useState } from 'react';
 import {
+  Activity,
   BarChart3,
   Clock,
+  Grid,
+  Heart,
   Info,
   LayoutDashboard,
   Menu,
   Minimize2,
   Moon,
   PawPrint,
-  Play,
   Pause,
+  Play,
   Settings,
+  Sliders,
   Sparkles,
   Sun,
   X,
 } from 'lucide-react';
+import { SPECIES_INFO } from '@/animations/petSprites';
 import { DesktopPetOverlay } from '@/components/pet/DesktopPetOverlay';
 import { PetCharacter } from '@/components/pet/PetCharacter';
 import { AboutView } from '@/components/views/AboutView';
-import { CharacterStudioView } from '@/components/views/CharacterStudioView';
+import { AnimationsView } from '@/components/views/AnimationsView';
+import { CustomisationView } from '@/components/views/CustomisationView';
 import { DashboardView } from '@/components/views/DashboardView';
+import { MyPetsView } from '@/components/views/MyPetsView';
+import { MyPetStudioView } from '@/components/views/MyPetStudioView';
+import { PetGalleryView } from '@/components/views/PetGalleryView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { StatisticsView } from '@/components/views/StatisticsView';
 import { TimerView } from '@/components/views/TimerView';
@@ -30,9 +39,13 @@ import { formatCountdown } from '@/services/timerEngine';
 
 type NavTab =
   | 'dashboard'
+  | 'mypets'
+  | 'gallery'
+  | 'studio'
+  | 'animations'
   | 'timer'
-  | 'character'
   | 'statistics'
+  | 'customisation'
   | 'settings'
   | 'about';
 
@@ -41,10 +54,14 @@ const NAV_ITEMS: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'timer', label: 'Focus Timer', icon: Clock },
-  { id: 'character', label: 'Companion', icon: Sparkles },
+  { id: 'dashboard', label: 'Home Dashboard', icon: LayoutDashboard },
+  { id: 'mypets', label: 'My Pets', icon: Heart },
+  { id: 'gallery', label: 'Pet Gallery', icon: Grid },
+  { id: 'studio', label: 'My Pet Studio', icon: Sparkles },
+  { id: 'animations', label: 'Animations', icon: Activity },
+  { id: 'timer', label: 'Productivity', icon: Clock },
   { id: 'statistics', label: 'Statistics', icon: BarChart3 },
+  { id: 'customisation', label: 'Customisation', icon: Sliders },
   { id: 'settings', label: 'Settings', icon: Settings },
   { id: 'about', label: 'About PawMate', icon: Info },
 ];
@@ -54,19 +71,6 @@ export function PawMateWorkspace() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [minimizedToTray, setMinimizedToTray] = useState(false);
-
-  const primaryDisplay =
-    paw.displays.find((d) => d.id === paw.settings.selectedMonitorId) ??
-    paw.displays[0] ?? {
-      id: 'primary',
-      label: 'Primary Display',
-      bounds: { x: 0, y: 0, width: 1440, height: 900 },
-      workArea: { x: 0, y: 0, width: 1440, height: 852 },
-      taskbarEdge: 'bottom' as const,
-      taskbarThickness: 48,
-      isPrimary: true,
-      scaleFactor: 1,
-    };
 
   const activeNavMeta =
     NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
@@ -103,17 +107,20 @@ export function PawMateWorkspace() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Minimized-to-Tray Simulation in Web Preview */}
       {minimizedToTray ? (
         <div className="min-h-screen w-full flex flex-col items-center justify-center p-6 text-center">
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 max-w-md w-full space-y-4">
             <div className="flex justify-center">
               <PetCharacter
                 species={paw.settings.petSpecies}
+                style={paw.settings.petStyle}
                 palette={paw.settings.petPalette}
                 accessory={paw.settings.petAccessory}
                 animation={paw.petAnimation}
                 size={96}
+                cutoutDataUrl={paw.activeCustomPet?.cutoutDataUrl}
+                rigColors={paw.activeCustomPet?.rigColors}
+                earType={paw.activeCustomPet?.earType}
                 onClick={paw.handlePetClick}
               />
             </div>
@@ -121,7 +128,7 @@ export function PawMateWorkspace() {
               PawMate is running in the System Tray
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Your {paw.timer.phase} timer ({formatCountdown(paw.timer.remainingSeconds)}) and desktop pet remain active while the main window is tucked away.
+              Your {paw.timer.phase} timer ({formatCountdown(paw.timer.remainingSeconds)}) and desktop pet remain active while tucked into the Windows notification area.
             </p>
             <div className="flex items-center justify-center gap-2 pt-2">
               <button
@@ -154,7 +161,7 @@ export function PawMateWorkspace() {
               </span>
             </div>
 
-            <nav className="flex-1 px-3 py-4 space-y-1">
+            <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -163,7 +170,7 @@ export function PawMateWorkspace() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                       active
                         ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
@@ -176,7 +183,6 @@ export function PawMateWorkspace() {
               })}
             </nav>
 
-            {/* Compact Sidebar Timer Readout */}
             <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                 <span>{paw.timer.phase === 'work' ? 'Focus' : 'Break'}</span>
@@ -214,7 +220,7 @@ export function PawMateWorkspace() {
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <nav className="mt-4 space-y-1">
+                <nav className="mt-4 space-y-1 overflow-y-auto">
                   {NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
@@ -226,7 +232,7 @@ export function PawMateWorkspace() {
                           setActiveTab(item.id);
                           setMobileMenuOpen(false);
                         }}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium ${
                           active
                             ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
                             : 'text-slate-600 dark:text-slate-300'
@@ -242,7 +248,7 @@ export function PawMateWorkspace() {
             </div>
           )}
 
-          {/* Main Workspace Viewport */}
+          {/* Main Viewport */}
           <div className="flex-1 md:pl-64 flex flex-col min-w-0">
             <header className="h-16 px-4 sm:px-8 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-4 sticky top-0 z-30">
               <div className="flex items-center gap-3 min-w-0">
@@ -308,9 +314,11 @@ export function PawMateWorkspace() {
               {activeTab === 'dashboard' && (
                 <DashboardView
                   settings={paw.settings}
+                  activeCustomPet={paw.activeCustomPet}
                   timer={paw.timer}
                   dailyStats={paw.dailyStats}
                   weeklyStats={paw.weeklyStats}
+                  fsm={paw.fsm}
                   petAnimation={paw.petAnimation}
                   facing={paw.facing}
                   chatHistory={paw.chatHistory}
@@ -327,11 +335,65 @@ export function PawMateWorkspace() {
                   onSnooze={paw.handleSnooze}
                   onPetClick={paw.handlePetClick}
                   onSnapTaskbar={() => paw.handleSnapTaskbar()}
+                  onTriggerEntertainment={paw.triggerEntertainment}
                   onUpdateSettings={paw.updateSettings}
                   onSendMessage={paw.sendCompanionMessage}
                   onRequestSummary={paw.requestDailySummary}
                   onDismissReminder={() => paw.setBreakReminderOpen(false)}
                   onClearError={() => paw.setAiError(null)}
+                />
+              )}
+
+              {activeTab === 'mypets' && (
+                <MyPetsView
+                  settings={paw.settings}
+                  pets={paw.customPets}
+                  onActivatePet={paw.activatePetProfile}
+                  onDeletePet={paw.deleteCustomPetProfile}
+                  onOpenStudio={() => setActiveTab('studio')}
+                  onOpenGallery={() => setActiveTab('gallery')}
+                />
+              )}
+
+              {activeTab === 'gallery' && (
+                <PetGalleryView
+                  settings={paw.settings}
+                  onSelectBuiltinAnimal={(species, style) => {
+                    const info = SPECIES_INFO[species];
+                    paw.updateSettings({
+                      activePetId: `builtin_${species}`,
+                      petSpecies: species,
+                      petStyle: style,
+                      petName: info.defaultPetName,
+                      petPersonality: info.defaultPersonality,
+                      petVisible: true,
+                    });
+                    paw.setSpeechBubble(
+                      `${info.defaultPetName} the ${info.name} is now active on your desktop!`
+                    );
+                  }}
+                />
+              )}
+
+              {activeTab === 'studio' && (
+                <MyPetStudioView
+                  settings={paw.settings}
+                  onUpdateSettings={paw.updateSettings}
+                  onSaveCustomPet={paw.saveCustomPetProfile}
+                  analyzePetPhoto={paw.analyzePetPhoto}
+                  onActivateComplete={() => setActiveTab('dashboard')}
+                />
+              )}
+
+              {activeTab === 'animations' && (
+                <AnimationsView
+                  settings={paw.settings}
+                  activeCustomPet={paw.activeCustomPet}
+                  petAnimation={paw.petAnimation}
+                  fsm={paw.fsm}
+                  behaviourLog={paw.behaviourLog}
+                  onPreviewAnimation={(anim) => paw.setManualAnimation(anim)}
+                  onUpdateSettings={paw.updateSettings}
                 />
               )}
 
@@ -348,20 +410,8 @@ export function PawMateWorkspace() {
                   onUpdateSettings={paw.updateSettings}
                   onSelectBreakActivity={(id) => {
                     paw.selectBreakActivity(id);
-                    paw.setSpeechBubble(
-                      `Next break activity set to: ${id}.`
-                    );
+                    paw.setSpeechBubble(`Next break activity set to: ${id}.`);
                   }}
-                />
-              )}
-
-              {activeTab === 'character' && (
-                <CharacterStudioView
-                  settings={paw.settings}
-                  petAnimation={paw.petAnimation}
-                  onUpdateSettings={paw.updateSettings}
-                  onPreviewAnimation={(anim) => paw.setManualAnimation(anim)}
-                  onSnapTaskbar={() => paw.handleSnapTaskbar()}
                 />
               )}
 
@@ -372,6 +422,16 @@ export function PawMateWorkspace() {
                   weeklyStats={paw.weeklyStats}
                   onStartFirstSession={() => setActiveTab('timer')}
                   onClearHistory={paw.clearAllSessions}
+                />
+              )}
+
+              {activeTab === 'customisation' && (
+                <CustomisationView
+                  settings={paw.settings}
+                  activeCustomPet={paw.activeCustomPet}
+                  petAnimation={paw.petAnimation}
+                  onUpdateSettings={paw.updateSettings}
+                  onSnapTaskbar={() => paw.handleSnapTaskbar()}
                 />
               )}
 
@@ -400,20 +460,26 @@ export function PawMateWorkspace() {
         </>
       )}
 
-      {/* Floating Transparent Desktop Pet Overlay (Web Preview + Electron Pet Window Sync) */}
+      {/* Floating Transparent Desktop Pet Overlay */}
       {!paw.isElectron && (
         <DesktopPetOverlay
           settings={paw.settings}
+          activeCustomPet={paw.activeCustomPet}
           timer={paw.timer}
           animation={paw.petAnimation}
           facing={paw.facing}
           setFacing={paw.setFacing}
-          display={primaryDisplay}
+          display={paw.primaryDisplay}
           petPosition={paw.petPosition}
           speechBubble={paw.speechBubble}
+          entertainmentProp={paw.entertainmentProp}
           onMove={paw.handleMovePet}
           onSnapTaskbar={() => paw.handleSnapTaskbar()}
           onPetClick={paw.handlePetClick}
+          onDoubleClickPet={() => {
+            setMinimizedToTray(false);
+            setActiveTab('dashboard');
+          }}
           onToggleTimer={handleTogglePrimaryTimer}
           onDismissBubble={() => paw.setSpeechBubble(null)}
           onHidePet={() => paw.updateSettings({ petVisible: false })}

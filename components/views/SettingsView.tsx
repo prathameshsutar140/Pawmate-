@@ -78,15 +78,15 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* AI Companion Personality */}
+      {/* AI Companion & Privacy */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              AI Companion (Optional)
+              AI Companion & Photo Privacy (Optional)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Uses protected server/main-process Gemini integration when enabled; basic pet and timer work fully offline
+              Uses protected server/main-process Gemini integration when enabled; basic pet, studio cutout, and timer work fully offline.
             </p>
           </div>
           <button
@@ -99,6 +99,28 @@ export function SettingsView({
             }`}
           >
             {settings.aiEnabled ? 'Gemini AI Enabled' : 'Offline Mode Only'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              Allow AI Analysis of Uploaded Pet Photos
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              By default, uploaded pet photographs stay 100% local. Enable only if you want Gemini to auto-detect species, ear shape, and coat colors in My Pet Studio.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ aiImageConsent: !settings.aiImageConsent })}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg border shrink-0 transition-colors ${
+              settings.aiImageConsent
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {settings.aiImageConsent ? 'Consent Granted' : 'Local Only'}
           </button>
         </div>
 
