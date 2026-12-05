@@ -1,0 +1,6 @@
+{
+  "name": "PawMate — Desktop Pet & AI Productivity Companion",
+  "description": "Windows desktop companion featuring an animated pet, 50/15 focus timer, break wellness prompts, local SQLite persistence, and optional Gemini AI encouragement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

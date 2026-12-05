@@ -1,0 +1,28 @@
+appId: com.pawmate.desktop
+productName: PawMate
+copyright: Copyright © 2026 PawMate Contributors
+directories:
+  output: release
+  buildResources: assets
+files:
+  - electron-dist/**/*
+  - package.json
+  - "!node_modules/**/{CHANGELOG.md,README.md,README,readme.md,readme}"
+  - "!node_modules/**/{test,__tests__,tests,powered-test,example,examples}"
+  - "!.next/**"
+asar: true
+npmRebuild: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: PawMate-Setup-${version}.${ext}
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: PawMate

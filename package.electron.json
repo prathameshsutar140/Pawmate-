@@ -1,0 +1,29 @@
+{
+  "name": "pawmate-desktop",
+  "version": "1.0.0",
+  "description": "PawMate — Windows Desktop Pet & AI Productivity Companion",
+  "main": "electron-dist/main/electron/main.js",
+  "scripts": {
+    "electron:build:main": "tsc -p tsconfig.electron.json",
+    "electron:build:renderer": "vite build -c vite.electron.config.ts",
+    "electron:build": "npm run electron:build:main && npm run electron:build:renderer",
+    "electron:dev": "concurrently \"vite -c vite.electron.config.ts\" \"wait-on http://localhost:5173/electron.html && npm run electron:build:main && electron electron-dist/main/electron/main.js\"",
+    "electron:package:win": "npm run electron:build && electron-builder --win --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "vite": "^6.2.0",
+    "wait-on": "^8.0.1"
+  },
+  "dependencies": {
+    "@google/genai": "^1.30.0",
+    "better-sqlite3": "^11.8.1",
+    "lucide-react": "^0.553.0",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1"
+  }
+}
